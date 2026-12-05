@@ -40,6 +40,9 @@
   ],
   "author": "ojo190-lang",
   "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
   "publishConfig": {
     "access": "public"
   },

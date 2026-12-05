@@ -1,5 +1,10 @@
 # statekit
 
+[![CI](https://github.com/ojo190-lang/statekit/actions/workflows/ci.yml/badge.svg)](https://github.com/ojo190-lang/statekit/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/@ojo190-lang/statekit.svg)](https://www.npmjs.com/package/@ojo190-lang/statekit)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Node.js](https://img.shields.io/badge/node-%3E%3D24-brightgreen.svg)](package.json)
+
 Typed state machines for TypeScript, with guards, atomic context updates,
 persistence, history, and authenticated webhook orchestration.
 
