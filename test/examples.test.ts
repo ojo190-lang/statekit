@@ -11,6 +11,10 @@ void test("approval example requires approver role", () => {
   machine.send("SUBMIT", { user: "alice" });
 
   assert.equal(
+    machine.send("APPROVE").decision,
+    Decisions.Denied,
+  );
+  assert.equal(
     machine.send("APPROVE", { user: "mallory", role: "viewer" }).decision,
     Decisions.Denied,
   );
@@ -26,6 +30,10 @@ void test("incident example closes only with postmortem", () => {
   machine.send("RESOLVE");
 
   assert.equal(
+    machine.send("CLOSE").decision,
+    Decisions.Denied,
+  );
+  assert.equal(
     machine.send("CLOSE", { postmortem: "" }).decision,
     Decisions.Denied,
   );
@@ -40,8 +48,9 @@ void test("circuit breaker example opens after threshold failures", () => {
 
   machine.send("FAILURE");
   machine.send("FAILURE");
-  machine.send("FAILURE");
-  machine.send("TRIP");
+  assert.equal(machine.send("TRIP").decision, Decisions.Denied);
 
+  machine.send("FAILURE");
+  assert.equal(machine.send("TRIP").decision, Decisions.Applied);
   assert.equal(machine.snapshot().state, "open");
 });

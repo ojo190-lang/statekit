@@ -28,9 +28,11 @@ export function createIncidentMachine() {
         from: "resolved",
         on: "CLOSE",
         to: "closed",
-        guard: (_context, payload) =>
-          (payload as { postmortem?: string }).postmortem?.length !== undefined &&
-          (payload as { postmortem: string }).postmortem.length > 0,
+        guard: (_context, payload) => {
+          const postmortem = (payload as { postmortem?: unknown } | undefined)
+            ?.postmortem;
+          return typeof postmortem === "string" && postmortem.length > 0;
+        },
         action: (context, payload) => ({
           ...context,
           postmortem: (payload as { postmortem: string }).postmortem,

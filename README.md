@@ -71,8 +71,6 @@ receipt. `createWebhookServer` requires:
 
 The signature is `HMAC-SHA256(timestamp + "." + rawBody)`.
 
-## Development
-
 ## Examples
 
 - `node examples/approval.ts` — role-based approval workflow.
@@ -80,6 +78,8 @@ The signature is `HMAC-SHA256(timestamp + "." + rawBody)`.
 - `node examples/circuit-breaker.ts` — closed/open/half-open circuit breaker.
 
 Each example has public-seam tests in `test/examples.test.ts`.
+
+## Development
 
 ```bash
 npm install

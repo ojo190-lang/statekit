@@ -19,7 +19,7 @@ export function createApprovalMachine() {
         on: "APPROVE",
         to: "approved",
         guard: (_context, payload) =>
-          (payload as { role?: string }).role === "approver",
+          (payload as { role?: unknown } | undefined)?.role === "approver",
         action: (context, payload) => ({
           ...context,
           approvedBy: (payload as { user: string }).user,
