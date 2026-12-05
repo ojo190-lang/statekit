@@ -1,5 +1,11 @@
 import { Machine } from "../src/index.ts";
 
+type CircuitBreakerContext = {
+  failures: number;
+  successes: number;
+  failureThreshold: number;
+};
+
 export function createCircuitBreakerMachine(
   failureThreshold = 3,
 ) {
@@ -40,11 +46,24 @@ export function createCircuitBreakerMachine(
   });
 }
 
+export function recordCircuitFailure(
+  breaker: Machine<CircuitBreakerContext>,
+) {
+  const failure = breaker.send("FAILURE");
+  const snapshot = breaker.snapshot();
+  if (
+    failure.decision === "applied" &&
+    snapshot.context.failures >= snapshot.context.failureThreshold
+  ) {
+    return breaker.send("TRIP");
+  }
+  return failure;
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const breaker = createCircuitBreakerMachine();
-  breaker.send("FAILURE");
-  breaker.send("FAILURE");
-  breaker.send("FAILURE");
-  breaker.send("TRIP");
+  recordCircuitFailure(breaker);
+  recordCircuitFailure(breaker);
+  recordCircuitFailure(breaker);
   console.log(breaker.snapshot());
 }

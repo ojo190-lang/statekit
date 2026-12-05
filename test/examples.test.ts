@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createApprovalMachine } from "../examples/approval.ts";
-import { createCircuitBreakerMachine } from "../examples/circuit-breaker.ts";
+import {
+  createCircuitBreakerMachine,
+  recordCircuitFailure,
+} from "../examples/circuit-breaker.ts";
 import { createIncidentMachine } from "../examples/incident.ts";
 import { Decisions } from "../src/statekit.ts";
 
@@ -46,11 +49,10 @@ void test("incident example closes only with postmortem", () => {
 void test("circuit breaker example opens after threshold failures", () => {
   const machine = createCircuitBreakerMachine(3);
 
-  machine.send("FAILURE");
-  machine.send("FAILURE");
-  assert.equal(machine.send("TRIP").decision, Decisions.Denied);
+  recordCircuitFailure(machine);
+  recordCircuitFailure(machine);
+  assert.equal(machine.snapshot().state, "closed");
 
-  machine.send("FAILURE");
-  assert.equal(machine.send("TRIP").decision, Decisions.Applied);
+  recordCircuitFailure(machine);
   assert.equal(machine.snapshot().state, "open");
 });
