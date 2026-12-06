@@ -8,6 +8,21 @@
 Typed state machines for TypeScript, with guards, atomic context updates,
 persistence, history, and authenticated webhook orchestration.
 
+## Welcome / Witamy
+
+**English**
+
+I am completely new to coding, and this project is being built as a vibecoding
+experiment. Please be understanding and patient when reviewing the code,
+documentation, or design decisions. Constructive feedback is very welcome.
+
+**Polski**
+
+Jestem zupełnym początkującym w programowaniu, a ten projekt tworzę jako
+eksperyment vibecodingowy. Proszę o wyrozumiałość i cierpliwość przy ocenianiu
+kodu, dokumentacji i decyzji projektowych. Każda konstruktywna informacja
+zwrotna będzie mile widziana.
+
 ## Install
 
 ```bash
