@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>statekit</title>
+    <style>
+      :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+      body { margin: 0 auto; max-width: 58rem; padding: 3rem 1.25rem; line-height: 1.6; }
+      code { padding: .15rem .35rem; border-radius: .25rem; background: #8882; }
+      pre { padding: 1rem; overflow-x: auto; border-radius: .5rem; background: #8882; }
+      a { color: #6aa9ff; }
+      h2 { margin-top: 2.5rem; }
+      li + li { margin-top: .5rem; }
+    </style>
+  </head>
+  <body>
+    <h1>statekit</h1>
+    <p>Typed, atomic state machines for TypeScript with guards, declarative
+      effects, persistence, webhooks, SQLite compare-and-swap, and an optional
+      React adapter.</p>
+    <p>
+      <a href="https://www.npmjs.com/package/@ojo190-lang/statekit">npm</a>
+      &middot;
+      <a href="https://github.com/ojo190-lang/statekit">GitHub</a>
+      &middot;
+      <a href="https://github.com/ojo190-lang/statekit#readme">API guide</a>
+    </p>
+    <p><strong>In short:</strong> model transitions as
+      <code>(state, context, event, payload) &rarr; { nextState, nextContext, effects }</code>.</p>
+    <h2>Install</h2>
+    <pre><code>npm install @ojo190-lang/statekit</code></pre>
+    <h2>Quick start</h2>
+    <pre><code>import { Machine } from "@ojo190-lang/statekit";
+
+const machine = new Machine({
+  initial: "idle",
+  context: {},
+  transitions: [{ from: "idle", on: "START", to: "running" }],
+});
+
+machine.send("START");
+console.log(machine.snapshot());</code></pre>
+    <h2>Design principles</h2>
+    <ul>
+      <li><strong>Typed states and events:</strong> state unions, event names,
+        targets, and payloads are checked at compile time.</li>
+      <li><strong>Pure guards:</strong> receive cloned read-only input and must
+        remain deterministic. No I/O, mutation, database calls, or webhooks.</li>
+      <li><strong>Atomic context updates:</strong> actions return a complete
+        replacement context. Failed guards and actions do not publish state.</li>
+      <li><strong>Effects as data:</strong> transitions produce an ordered
+        outbox instead of performing external side effects directly.</li>
+      <li><strong>Persistence boundaries:</strong> state, context, history,
+        outbox, completed effect IDs, versions, and revision are persisted
+        together.</li>
+    </ul>
+    <h2>Compile-time typing</h2>
+    <pre><code>import { Machine, type Definition } from "@ojo190-lang/statekit";
+
+type State = "draft" | "submitted";
+type Context = { title: string };
+type Events = {
+  SUBMIT: { requestId: string };
+  RESET: undefined;
+};
+
+const definition: Definition&lt;Context, State, Events&gt; = {
+  initial: "draft",
+  context: { title: "" },
+  transitions: [
+    {
+      from: "draft",
+      on: "SUBMIT",
+      to: "submitted",
+      action: (context, payload) =&gt; ({
+        ...context,
+        title: payload.requestId,
+      }),
+    },
+    {
+      from: "submitted",
+      on: "RESET",
+      to: "draft",
+    },
+  ],
+};
+
+const machine = new Machine(definition);
+machine.send("SUBMIT", { requestId: "request-1" });
+machine.send("RESET");</code></pre>
+    <p>Unknown events, invalid targets, and mismatched payloads fail during
+      TypeScript compilation.</p>
+    <h2>Persistence and concurrency</h2>
+    <p>Snapshots include <code>schemaVersion</code>,
+      <code>machineVersion</code>, and a revision. Invalid or incompatible
+      snapshots are rejected unless an explicit migration converts them.</p>
+    <p><code>SqliteSnapshotAdapter</code> uses
+      <code>BEGIN IMMEDIATE</code> and revision compare-and-swap, so two
+      workers cannot commit from the same snapshot version.</p>
+    <h2>Webhook security order</h2>
+    <ol>
+      <li>Verify HMAC-SHA256 over the timestamp and raw body.</li>
+      <li>Reject stale timestamps and previously used request tokens.</li>
+      <li>Authorize the event through guards or application RBAC.</li>
+      <li>Persist state transition and receipt under an atomic lock.</li>
+      <li>Execute persisted effects idempotently.</li>
+    </ol>
+    <p>A webhook records intent; non-replay-safe business I/O belongs in a
+      separate deterministic effect executor.</p>
+    <h2>Optional React adapter</h2>
+    <pre><code>import { useMachine } from "@ojo190-lang/statekit/react";
+
+const adapter = useMachine(machine);
+const snapshot = adapter.snapshot();</code></pre>
+    <p>React remains optional. The adapter exposes <code>send</code> and
+      <code>runAsync</code>, and ignores async completion after unmount.</p>
+    <h2>Public API</h2>
+    <ul>
+      <li><code>Machine</code>, typed <code>Definition</code>, snapshots and results</li>
+      <li><code>PersistentMachine</code>, JSON and transactional SQLite adapters</li>
+      <li>Declarative effect outbox and idempotency IDs</li>
+      <li>Authenticated webhook orchestration and SQLite receipt storage</li>
+      <li>Optional <code>@ojo190-lang/statekit/react</code> hook</li>
+    </ul>
+  </body>
+</html>

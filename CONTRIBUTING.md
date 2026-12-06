@@ -12,3 +12,17 @@ Prefer small interfaces and vertical changes.
 
 Maintainers may request design changes before merge. Direct pushes to `main`
 are not part of the contribution workflow.
+
+## Optional Open Code Review workflow
+
+Open Code Review (OCR) is an optional local aid, not a required dependency or
+CI gate. Contributors may run it when configured:
+
+1. `ocr review preview` to inspect the proposed review without publishing it.
+2. `ocr review rule` to check the change against the selected review rules.
+3. `ocr review diff` to review the final branch diff.
+
+Treat OCR findings as review input, not as an automatic approval. Do not paste
+secrets, tokens, private payloads, or unrelated repository code into an OCR
+provider. Missing OCR credentials must not prevent `npm run check`, opening a
+PR, or ordinary maintainer review.

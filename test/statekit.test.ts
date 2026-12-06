@@ -126,6 +126,91 @@ void test("unknown is collapsed only by explicit observation", () => {
   assert.equal(machine.snapshot().context.observed, true);
 });
 
+for (const item of [
+  {
+    failures: 2,
+    threshold: 3,
+    expected: "closed",
+  },
+  {
+    failures: 3,
+    threshold: 3,
+    expected: "open",
+  },
+  {
+    failures: 4,
+    threshold: 3,
+    expected: "open",
+  },
+] as const) {
+  void test(`ordered guard selects expected circuit state at ${item.failures} failures`, () => {
+    const order: string[] = [];
+    const machine = new Machine({
+      initial: "closed",
+      context: {},
+      transitions: [
+        {
+          from: "closed",
+          on: "FAIL",
+          to: "closed",
+          guard: () => {
+            order.push("below-threshold");
+            return item.failures < item.threshold;
+          },
+        },
+        {
+          from: "closed",
+          on: "FAIL",
+          to: "open",
+          guard: () => {
+            order.push("at-threshold");
+            return item.failures >= item.threshold;
+          },
+        },
+      ],
+    });
+
+    const result = machine.send("FAIL");
+
+    assert.equal(result.to, item.expected);
+    assert.deepEqual(
+      order,
+      item.failures < item.threshold
+        ? ["below-threshold"]
+        : ["below-threshold", "at-threshold"],
+    );
+  });
+}
+
+void test("ordered guards deny when none pass", () => {
+  const machine = new Machine({
+    initial: "idle",
+    context: { enabled: false },
+    transitions: [
+      {
+        from: "idle",
+        on: "START",
+        to: "running",
+        guard: (context) => context.enabled,
+        reason: "start is disabled",
+      },
+      {
+        from: "idle",
+        on: "START",
+        to: "queued",
+        guard: (context) => context.enabled,
+        reason: "queue is disabled",
+      },
+    ],
+  });
+
+  const result = machine.send("START");
+
+  assert.equal(result.decision, Decisions.Denied);
+  assert.equal(result.to, "idle");
+  assert.equal(result.reason, "queue is disabled");
+});
+
 function incidentMachine(
   initial: string,
   context: Context = {

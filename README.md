@@ -45,6 +45,97 @@ const snapshot = machine.snapshot();
 `send` updates state and context atomically. A failed guard or action leaves
 both unchanged and records the denied result in history.
 
+Transitions with the same state and event are evaluated in declaration order.
+The first transition whose guard passes is applied; if none pass, `send`
+returns a denied result with the last matching transition's reason.
+
+## Design principles
+
+statekit keeps transition calculation predictable:
+
+- **Typed states and events** — state and event unions reject unknown states,
+  events, targets, and event payloads at compile time. This provides
+  typestate-like safety through a small table-oriented API rather than a
+  separate object type for every state.
+- **Pure guards** — guards receive a cloned, read-only context and payload.
+  Keep guards deterministic: do not perform I/O, mutate shared objects, call
+  webhooks, or access a database.
+- **Immutable actions** — actions receive a cloned context and return the
+  replacement context. Returning a complete replacement avoids partially
+  published updates if another callback throws.
+- **Effects as data** — a transition may produce declarative effects for later
+  execution. The core transition remains state calculation plus an ordered
+  outbox.
+- **Persistence boundaries** — state, context, history, effects, and
+  completed-effect IDs belong to one versioned snapshot. Concurrent writers
+  need compare-and-swap or a database transaction.
+
+In short, model a transition as:
+
+```text
+(state, context, event, payload) -> { nextState, nextContext, effects }
+```
+
+### Compile-time typing
+
+Declare the state union and event-to-payload map once to type every public
+transition seam:
+
+```ts
+import { Machine, type Definition } from "@ojo190-lang/statekit";
+
+type State = "draft" | "submitted";
+type Context = { title: string };
+type Events = {
+  SUBMIT: { requestId: string };
+  RESET: undefined;
+};
+
+const definition: Definition<Context, State, Events> = {
+  initial: "draft",
+  context: { title: "" },
+  transitions: [
+    {
+      from: "draft",
+      on: "SUBMIT",
+      to: "submitted",
+      action: (context, payload) => ({
+        ...context,
+        title: payload.requestId,
+      }),
+    },
+    {
+      from: "submitted",
+      on: "RESET",
+      to: "draft",
+    },
+  ],
+};
+
+const machine = new Machine(definition);
+machine.send("SUBMIT", { requestId: "request-1" });
+machine.send("RESET");
+```
+
+Unknown events, invalid target states, and mismatched payloads are rejected by
+TypeScript. Payloads containing `undefined` may be omitted from `send`.
+
+Guards and actions should not use runtime checks to recover from invalid events.
+Reserve runtime validation for untyped boundaries such as HTTP requests and
+stored snapshots.
+
+## Declarative effects
+
+Transitions can return declarative effects alongside the new context without
+performing I/O. Applied effects are stored in the snapshot outbox and exposed
+through `executeEffects`. Give external handlers idempotency semantics based on
+the stable effect `id`; completed effect IDs are persisted before publication.
+
+For example, an approval transition should record `SEND_NOTIFICATION` as an
+effect instead of contacting the notification service from its guard or
+action. The separate executor may then deliver that effect and retry it
+safely.
+
 ## Unknown state
 
 `unknown` is explicit. It is never inferred from a missing transition:
@@ -62,12 +153,42 @@ const machine = new Machine({
 ## Persistence
 
 Use `PersistentMachine` with a custom `SnapshotAdapter`, or the included
-`JsonFileAdapter`, to restore state and history after restart.
+`JsonFileAdapter`, to restore state, history, and effects after restart.
+Snapshots include `schemaVersion`, `machineVersion`, and a revision number.
+Restore rejects malformed, incompatible, or unexpected data unless an
+explicit adapter `migrate` callback converts it first.
+
+Use `SqliteSnapshotAdapter` when multiple workers may update the same machine.
+It uses a `BEGIN IMMEDIATE` transaction and revision compare-and-swap so that
+two workers cannot commit from the same version:
+
+```ts
+import {
+  PersistentMachine,
+  SqliteSnapshotAdapter,
+} from "@ojo190-lang/statekit";
+
+const machine = await PersistentMachine.open(
+  definition,
+  new SqliteSnapshotAdapter("./statekit.sqlite"),
+);
+```
+
+The adapter publishes the complete snapshot atomically. A failed or stale
+write does not replace the in-memory machine.
 
 ## Webhook orchestration
 
 `WebhookOrchestrator` atomically stores a machine snapshot and idempotency
-receipt. `createWebhookServer` requires:
+receipt. Apply security gates in this order at untrusted boundaries:
+
+1. verify `HMAC-SHA256(timestamp + "." + rawBody)`;
+2. reject stale timestamps and previously used request tokens;
+3. authorize the event through the machine guard or application RBAC;
+4. persist the state transition and receipt under an atomic database lock;
+5. execute persisted effects idempotently.
+
+`createWebhookServer` requires:
 
 - `WEBHOOK_SECRET`
 - `WEBHOOK_ALLOWED_EVENTS`
@@ -75,6 +196,40 @@ receipt. `createWebhookServer` requires:
 - `x-webhook-signature`
 
 The signature is `HMAC-SHA256(timestamp + "." + rawBody)`.
+`SqliteWebhookStateAdapter` stores snapshot, history, and receipt in one
+transaction. On retry, the committed receipt is returned as a duplicate
+instead of applying the event again.
+
+A webhook handler should record an intent and resulting effects, not directly
+perform non-replay-safe business I/O. Consumers are still responsible for
+idempotent external side effects and for using unique, unpredictable request
+tokens as anti-replay nonces.
+
+## Choosing the right model
+
+statekit targets flat TypeScript machines where a small table, strong event
+payload typing, persistence, and webhook idempotency are more valuable than a
+large runtime framework. For nested states, parallel actors, service
+invocation, and complex history, use a full statechart runtime instead.
+
+Persisted history supports auditing and replay inspection. Restore the
+current state and context explicitly; statekit does not infer missing states
+and does not implement a history-state transition primitive.
+
+## Optional React adapter
+
+React is not required by the core package. Install React separately and import
+the optional entry point:
+
+```ts
+import { useMachine } from "@ojo190-lang/statekit/react";
+
+const adapter = useMachine(machine);
+const current = adapter.snapshot();
+```
+
+The hook hides update wiring and provides `send` plus `runAsync` for
+load/resolve/reject lifecycles. Async completion is ignored after unmount.
 
 ## Examples
 
@@ -95,6 +250,12 @@ npm run check
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports must follow
 [SECURITY.md](SECURITY.md).
+
+## Documentation
+
+The [published documentation](https://ojo190-lang.github.io/statekit/) is
+deployed from the `docs` directory on every `main` push. npm releases publish
+from GitHub releases after the full CI and package dry-run checks pass.
 
 ## License
 

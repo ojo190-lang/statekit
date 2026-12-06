@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 
 import { Machine, Decisions, type Definition, type Result, type Snapshot } from "./statekit.ts";
 import { JsonFileAdapter } from "./persistence.ts";
@@ -105,10 +106,81 @@ export class JsonWebhookStateAdapter<C>
 
   async save(state: WebhookState<C>): Promise<void> {
     await this.#file.save({
+      schemaVersion: 1,
+      machineVersion: "1",
+      revision: 0,
       state: "webhook-state",
       context: state,
       history: [],
+      outbox: [],
+      completedEffects: [],
     });
+  }
+}
+
+export class SqliteWebhookStateAdapter<C>
+  implements WebhookStateAdapter<C>
+{
+  readonly #database: DatabaseSync;
+  readonly #table: string;
+
+  constructor(path: string, table = "statekit_webhooks") {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
+      throw new Error("SQLite table name must be a safe identifier");
+    }
+    this.#database = new DatabaseSync(path);
+    this.#database.exec(`
+      CREATE TABLE IF NOT EXISTS ${table} (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        state TEXT NOT NULL
+      )
+    `);
+    this.#table = table;
+  }
+
+  load(): Promise<WebhookState<C> | undefined> {
+    const row = this.#database
+      .prepare(`SELECT state FROM ${this.#table} WHERE id = 1`)
+      .get() as { state: string } | undefined;
+    return Promise.resolve(
+      row ? (JSON.parse(row.state) as WebhookState<C>) : undefined,
+    );
+  }
+
+  async save(state: WebhookState<C>): Promise<void> {
+    await Promise.resolve();
+    const database = this.#database;
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const row = database
+        .prepare(`SELECT state FROM ${this.#table} WHERE id = 1`)
+        .get() as { state: string } | undefined;
+      const stored = row
+        ? (JSON.parse(row.state) as WebhookState<C>)
+        : undefined;
+      const storedRevision = stored?.snapshot?.revision ?? 0;
+      if (
+        state.snapshot &&
+        storedRevision !== state.snapshot.revision - 1
+      ) {
+        throw new Error("Concurrent webhook snapshot update");
+      }
+      database
+        .prepare(
+          `INSERT INTO ${this.#table} (id, state)
+           VALUES (1, ?)
+           ON CONFLICT(id) DO UPDATE SET state = excluded.state`,
+        )
+        .run(JSON.stringify(state));
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  close(): void {
+    this.#database.close();
   }
 }
 

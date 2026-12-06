@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
     }
   },
   "files": [
@@ -49,9 +53,21 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-test-renderer": "^19.3.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0",
+    "react": "^19.3.1",
+    "react-test-renderer": "^19.3.1",
     "typescript": "^6.0.2",
     "typescript-eslint": "^8.74.0"
+  },
+  "peerDependencies": {
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
   }
 }

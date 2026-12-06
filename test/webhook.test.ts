@@ -1,10 +1,14 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm } from "node:fs/promises";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 
 import { Decisions } from "../src/statekit.ts";
 import {
   WebhookOrchestrator,
+  SqliteWebhookStateAdapter,
   type WebhookState,
   type WebhookStateAdapter,
   type WebhookResponse,
@@ -64,6 +68,26 @@ void test("failed atomic write does not publish state or receipt", async () => {
   assert.equal(retried.duplicate, false);
   assert.equal(adapter.writes, 1);
   assert.equal(adapter.state?.snapshot?.history.length, 1);
+});
+
+void test("sqlite webhook retry restores committed state and receipt", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "statekit-webhook-"));
+  const path = join(directory, "webhook.sqlite");
+  const firstAdapter = new SqliteWebhookStateAdapter<{ count: number }>(path);
+  const first = await WebhookOrchestrator.open(definition, firstAdapter);
+
+  const original = await first.process({ token: "sqlite-event", event: "STEP" });
+  firstAdapter.close();
+
+  const secondAdapter = new SqliteWebhookStateAdapter<{ count: number }>(path);
+  const second = await WebhookOrchestrator.open(definition, secondAdapter);
+  t.after(() => secondAdapter.close());
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const retry = await second.process({ token: "sqlite-event", event: "STEP" });
+
+  assert.equal(original.duplicate, false);
+  assert.equal(retry.duplicate, true);
+  assert.equal((await secondAdapter.load())?.snapshot?.history.length, 1);
 });
 
 void test("http seam requires a valid HMAC signature", async (t) => {

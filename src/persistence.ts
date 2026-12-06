@@ -2,40 +2,53 @@ import { rename, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { mkdir, readFile, unlink } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 
 import {
   Machine,
   type Definition,
   type Event,
+  type EventPayloads,
   type Result,
   type Snapshot,
+  type State,
 } from "./statekit.ts";
 
-export interface SnapshotAdapter<C> {
-  load(): Promise<Snapshot<C> | undefined>;
-  save(snapshot: Snapshot<C>): Promise<void>;
+export interface SnapshotAdapter<
+  C,
+  S extends State = State,
+  P extends EventPayloads = EventPayloads,
+> {
+  load(): Promise<unknown>;
+  save(snapshot: Snapshot<C, S, keyof P & Event>): Promise<void>;
+  migrate?(snapshot: unknown): unknown;
 }
 
-export class PersistentMachine<C> {
-  readonly #definition: Definition<C>;
-  readonly #adapter: SnapshotAdapter<C>;
-  #machine: Machine<C>;
+export class PersistentMachine<
+  C,
+  S extends State = State,
+  P extends EventPayloads = EventPayloads,
+> {
+  readonly #definition: Definition<C, S, P>;
+  readonly #adapter: SnapshotAdapter<C, S, P>;
+  #machine: Machine<C, S, P>;
 
   private constructor(
-    definition: Definition<C>,
-    adapter: SnapshotAdapter<C>,
-    machine: Machine<C>,
+    definition: Definition<C, S, P>,
+    adapter: SnapshotAdapter<C, S, P>,
+    machine: Machine<C, S, P>,
   ) {
     this.#definition = definition;
     this.#adapter = adapter;
     this.#machine = machine;
   }
 
-  static async open<C>(
-    definition: Definition<C>,
-    adapter: SnapshotAdapter<C>,
-  ): Promise<PersistentMachine<C>> {
-    const snapshot = await adapter.load();
+  static async open<C, S extends State, P extends EventPayloads>(
+    definition: Definition<C, S, P>,
+    adapter: SnapshotAdapter<C, S, P>,
+  ): Promise<PersistentMachine<C, S, P>> {
+    const loaded = await adapter.load();
+    const snapshot = adapter.migrate ? await adapter.migrate(loaded) : loaded;
     return new PersistentMachine(
       definition,
       adapter,
@@ -45,33 +58,56 @@ export class PersistentMachine<C> {
     );
   }
 
-  async send(event: Event, payload: unknown = undefined): Promise<Result> {
+  async send<E extends keyof P & Event>(
+    event: E,
+    ...args: undefined extends P[E]
+      ? [payload?: P[E]]
+      : [payload: P[E]]
+  ): Promise<Result<S, E>> {
     const candidate = Machine.restore(
       this.#definition,
       this.#machine.snapshot(),
     );
-    const result = candidate.send(event, payload);
+    const result = candidate.send(event, ...args);
     await this.#adapter.save(candidate.snapshot());
     this.#machine = candidate;
     return result;
   }
 
-  snapshot(): Snapshot<C> {
+  async executeEffects(
+    handler: Parameters<Machine<C, S, P>["executeEffects"]>[0],
+  ): Promise<void> {
+    const candidate = Machine.restore(
+      this.#definition,
+      this.#machine.snapshot(),
+    );
+    await candidate.executeEffects(handler);
+    await this.#adapter.save(candidate.snapshot());
+    this.#machine = candidate;
+  }
+
+  snapshot(): Snapshot<C, S, keyof P & Event> {
     return this.#machine.snapshot();
   }
 }
 
-export class JsonFileAdapter<C> implements SnapshotAdapter<C> {
+export class JsonFileAdapter<
+  C,
+  S extends State = State,
+  P extends EventPayloads = EventPayloads,
+> implements SnapshotAdapter<C, S, P> {
   readonly #path: string;
 
   constructor(path: string) {
     this.#path = path;
   }
 
-  async load(): Promise<Snapshot<C> | undefined> {
+  async load(): Promise<
+    Snapshot<C, S, keyof P & Event> | undefined
+  > {
     try {
       const content = await readFile(this.#path, "utf8");
-      return JSON.parse(content) as Snapshot<C>;
+      return JSON.parse(content) as Snapshot<C, S, keyof P & Event>;
     } catch (error) {
       if (isNodeError(error) && error.code === "ENOENT") {
         return undefined;
@@ -80,7 +116,7 @@ export class JsonFileAdapter<C> implements SnapshotAdapter<C> {
     }
   }
 
-  async save(snapshot: Snapshot<C>): Promise<void> {
+  async save(snapshot: Snapshot<C, S, keyof P & Event>): Promise<void> {
     await mkdir(dirname(this.#path), { recursive: true });
     const temporaryPath = join(
       dirname(this.#path),
@@ -98,6 +134,74 @@ export class JsonFileAdapter<C> implements SnapshotAdapter<C> {
       await unlink(temporaryPath).catch(() => undefined);
       throw error;
     }
+  }
+}
+
+export class SqliteSnapshotAdapter<
+  C,
+  S extends State = State,
+  P extends EventPayloads = EventPayloads,
+> implements SnapshotAdapter<C, S, P> {
+  readonly #database: DatabaseSync;
+  readonly #table: string;
+
+  constructor(path: string, table = "statekit_snapshots") {
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(table)) {
+      throw new Error("SQLite table name must be a safe identifier");
+    }
+    this.#database = new DatabaseSync(path);
+    this.#database.exec(`
+      CREATE TABLE IF NOT EXISTS ${table} (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        revision INTEGER NOT NULL,
+        snapshot TEXT NOT NULL
+      )
+    `);
+    this.#table = table;
+  }
+
+  load(): Promise<Snapshot<C, S, keyof P & Event> | undefined> {
+    const row = this.#database
+      .prepare(`SELECT snapshot FROM ${this.#table} WHERE id = 1`)
+      .get() as { snapshot: string } | undefined;
+    return Promise.resolve(
+      row
+        ? (JSON.parse(row.snapshot) as Snapshot<C, S, keyof P & Event>)
+        : undefined,
+    );
+  }
+
+  async save(snapshot: Snapshot<C, S, keyof P & Event>): Promise<void> {
+    await Promise.resolve();
+    const database = this.#database;
+    database.exec("BEGIN IMMEDIATE");
+    try {
+      const current = database
+        .prepare(`SELECT revision FROM ${this.#table} WHERE id = 1`)
+        .get() as { revision: number } | undefined;
+      if ((current?.revision ?? 0) !== snapshot.revision - 1) {
+        throw new Error(
+          `Concurrent snapshot update: expected revision ${snapshot.revision - 1}`,
+        );
+      }
+      database
+        .prepare(
+          `INSERT INTO ${this.#table} (id, revision, snapshot)
+           VALUES (1, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             revision = excluded.revision,
+             snapshot = excluded.snapshot`,
+        )
+        .run(snapshot.revision, JSON.stringify(snapshot));
+      database.exec("COMMIT");
+    } catch (error) {
+      database.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  close(): void {
+    this.#database.close();
   }
 }
 
