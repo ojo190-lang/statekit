@@ -19,6 +19,8 @@ let snapshot = initialSnapshot();
 const role = document.querySelector("#approver-role");
 const status = document.querySelector("#demo-status");
 const output = document.querySelector("#snapshot");
+const submitButton = document.querySelector("#submit");
+const approveButton = document.querySelector("#approve");
 
 role.addEventListener("change", () => {
   snapshot.context.role = role.checked ? "approver" : "viewer";
@@ -81,9 +83,8 @@ function render(result = "ready", message = "Choose a transition.") {
   document.querySelectorAll("[data-state]").forEach((node) => {
     const state = node.dataset.state;
     const completed =
-      snapshot.state === "review"
-        ? state === "draft"
-        : snapshot.state === "approved" && state !== "approved";
+      (snapshot.state === "review" && state === "draft") ||
+      snapshot.state === "approved";
     node.classList.toggle("active", state === snapshot.state);
     node.classList.toggle("complete", completed);
   });
@@ -91,6 +92,8 @@ function render(result = "ready", message = "Choose a transition.") {
   status.className = `demo-status ${result}`;
   status.textContent = `${result} — ${message}`;
   output.textContent = JSON.stringify(snapshot, null, 2);
+  submitButton.disabled = snapshot.state !== "draft";
+  approveButton.disabled = snapshot.state !== "review";
 }
 
 render("ready", "Submit the draft, then try approving as a viewer.");
