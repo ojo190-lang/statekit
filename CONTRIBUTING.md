@@ -13,6 +13,16 @@ Prefer small interfaces and vertical changes.
 Maintainers may request design changes before merge. Direct pushes to `main`
 are not part of the contribution workflow.
 
+## Finding work
+
+- Use `bug`, `feature`, or `question` issue templates.
+- Start broad design proposals in Discussions.
+- Look for `good first issue` and `help wanted`.
+- Keep each pull request focused on one behavior.
+- Explain user-visible impact and include test evidence.
+
+See [ROADMAP.md](ROADMAP.md) for the current public direction.
+
 ## Optional Open Code Review workflow
 
 Open Code Review (OCR) is an optional local aid, not a required dependency or

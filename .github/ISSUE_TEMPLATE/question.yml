@@ -1,0 +1,24 @@
+name: Usage question
+description: Ask about statekit behavior or a modeling approach
+title: "question: "
+labels:
+  - question
+body:
+  - type: textarea
+    id: context
+    attributes:
+      label: Goal and context
+      description: Describe the state transition problem, not only the code.
+    validations:
+      required: true
+  - type: textarea
+    id: machine
+    attributes:
+      label: Current machine definition
+      render: typescript
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+    validations:
+      required: true

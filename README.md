@@ -251,6 +251,10 @@ npm run check
 See [CONTRIBUTING.md](CONTRIBUTING.md). Security reports must follow
 [SECURITY.md](SECURITY.md).
 
+Questions and broad proposals can be raised in
+[Discussions](https://github.com/ojo190-lang/statekit/discussions). See the
+[public roadmap](ROADMAP.md) and issues labeled `good first issue`.
+
 ## Documentation
 
 The [published documentation](https://ojo190-lang.github.io/statekit/) is
