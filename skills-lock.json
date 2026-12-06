@@ -1,0 +1,15 @@
+{
+  "skills": {
+    "open-code-review": {
+      "computedHash": "69c200178df6b756b7c9d2d95b7686989d1d53a607d94642517da3384dbd8ca3",
+      "source": "https://github.com/alibaba/open-code-review.git",
+      "sourceType": "github"
+    },
+    "open-code-review-delegate": {
+      "computedHash": "d3e445be2d49015039f3f03a304baa2816f6d8ed83afff635e240b0ba8b68861",
+      "source": "https://github.com/alibaba/open-code-review.git",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
