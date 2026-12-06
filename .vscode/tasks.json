@@ -1,0 +1,33 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "warm-cache",
+      "type": "shell",
+      "command": "./scripts/warm.sh",
+      "runOptions": {
+        "runOn": "folderOpen"
+      },
+      "windows": {
+        "command": "python \"${workspaceFolder}\\scripts\\run-warm.py\""
+      },
+      "linux": {
+        "command": "./scripts/warm.sh"
+      },
+      "osx": {
+        "command": "./scripts/warm.sh"
+      },
+      "problemMatcher": [],
+      "options": {
+        "cwd": "${workspaceFolder}",
+        "env": {
+          "PATH": "${env:LOCALAPPDATA}\\Programs\\Python\\Python313;${env:LOCALAPPDATA}\\Programs\\Python\\Python313\\Scripts;${env:PATH}"
+        }
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    }
+  ]
+}
