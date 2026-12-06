@@ -12,6 +12,12 @@ export default tseslint.config(
     ],
   },
   eslint.configs.recommended,
+  {
+    files: ["docs/**/*.js"],
+    languageOptions: {
+      globals: globals.browser,
+    },
+  },
   ...tseslint.configs.recommendedTypeChecked.map((config) => ({
     ...config,
     files: ["**/*.ts"],

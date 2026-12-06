@@ -12,6 +12,26 @@
       a { color: #6aa9ff; }
       h2 { margin-top: 2.5rem; }
       li + li { margin-top: .5rem; }
+      .demo { margin: 2.5rem 0; padding: 1.5rem; border: 1px solid #6aa9ff55; border-radius: .9rem; background: #111827; color: #e8eef9; }
+      .demo h2 { margin-top: 0; }
+      .flow { display: grid; grid-template-columns: 1fr auto 1fr auto 1fr; align-items: center; gap: .6rem; margin: 1.5rem 0; }
+      .state { padding: 1rem; border: 1px solid #54657d; border-radius: .6rem; background: #162033; color: #8996aa; text-align: center; }
+      .state.active { border-color: #6aa9ff; background: #17345e; color: white; box-shadow: 0 0 0 3px #6aa9ff22; }
+      .state.complete { border-color: #36c98f; color: #72e6ba; }
+      .arrow { color: #7b8da7; }
+      .controls { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+      .controls button { padding: .65rem 1rem; border: 1px solid #4775b5; border-radius: .5rem; background: #1f5fb9; color: white; cursor: pointer; }
+      .controls button.secondary { background: #1b293d; }
+      .guard { display: inline-flex; align-items: center; gap: .5rem; margin-left: auto; }
+      .demo-status { min-height: 1.5rem; margin: 1rem 0 0; color: #b7c8df; }
+      .demo-status.denied { color: #ff9b9b; }
+      .demo-status.applied { color: #72e6ba; }
+      #snapshot { margin-top: 1rem; min-height: 14rem; background: #07111f; color: #a9c5e8; }
+      @media (max-width: 640px) {
+        .flow { grid-template-columns: 1fr; }
+        .arrow { transform: rotate(90deg); text-align: center; }
+        .guard { width: 100%; margin-left: 0; }
+      }
     </style>
   </head>
   <body>
@@ -28,6 +48,27 @@
     </p>
     <p><strong>In short:</strong> model transitions as
       <code>(state, context, event, payload) &rarr; { nextState, nextContext, effects }</code>.</p>
+    <section class="demo" aria-labelledby="demo-title">
+      <h2 id="demo-title">Interactive approval workflow</h2>
+      <div class="flow" aria-label="draft to review to approved">
+        <div class="state active" data-state="draft">Draft</div>
+        <span class="arrow" aria-hidden="true">&rarr;</span>
+        <div class="state" data-state="review">Review</div>
+        <span class="arrow" aria-hidden="true">&rarr;</span>
+        <div class="state" data-state="approved">Approved</div>
+      </div>
+      <div class="controls">
+        <button id="submit">Submit</button>
+        <button class="secondary" id="approve">Approve</button>
+        <button class="secondary" id="reset">Reset</button>
+        <label class="guard">
+          <input id="approver-role" type="checkbox">
+          Act as approver
+        </label>
+      </div>
+      <p class="demo-status" id="demo-status">Submit the draft, then try approving as a viewer.</p>
+      <pre><code id="snapshot"></code></pre>
+    </section>
     <h2>Install</h2>
     <pre><code>npm install @ojo190-lang/statekit</code></pre>
     <h2>Quick start</h2>
@@ -123,5 +164,6 @@ const snapshot = adapter.snapshot();</code></pre>
       <li>Authenticated webhook orchestration and SQLite receipt storage</li>
       <li>Optional <code>@ojo190-lang/statekit/react</code> hook</li>
     </ul>
+    <script type="module" src="./statekit-demo.js"></script>
   </body>
 </html>
