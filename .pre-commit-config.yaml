@@ -1,0 +1,11 @@
+repos:
+  - repo: local
+    hooks:
+      - id: warm-cache
+        name: warm cache
+        entry: python scripts/run-warm.py
+        language: python
+        additional_dependencies: []
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
