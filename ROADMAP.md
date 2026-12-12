@@ -14,11 +14,12 @@ state, context, effects, persistence, and webhook behavior.
 
 ## Next
 
-1. Typed examples for approval, incident, circuit-breaker, and order flows.
-2. Better adapter diagnostics and structured errors.
-3. Persistence test fixtures for crash recovery.
-4. Package API compatibility checks across minor releases.
-5. Documentation for choosing statekit versus a full statechart runtime.
+1. Added typed approval, incident, circuit-breaker, and order examples.
+2. Added structured `StatekitError` diagnostics for adapters, migration,
+   restore, concurrency, and effect execution.
+3. Added JSON crash-recovery and orphan-temporary-file coverage.
+4. Added `npm run api:check` and CI public-export compatibility coverage.
+5. Added documentation for choosing statekit versus a full statechart runtime.
 
 ## Later
 

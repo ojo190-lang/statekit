@@ -6,12 +6,14 @@ import { DatabaseSync } from "node:sqlite";
 
 import {
   Machine,
+  StatekitError,
   type Definition,
   type Event,
   type EventPayloads,
   type Result,
   type Snapshot,
   type State,
+  type StatekitErrorCode,
 } from "./statekit.ts";
 
 export interface SnapshotAdapter<
@@ -47,15 +49,45 @@ export class PersistentMachine<
     definition: Definition<C, S, P>,
     adapter: SnapshotAdapter<C, S, P>,
   ): Promise<PersistentMachine<C, S, P>> {
-    const loaded = await adapter.load();
-    const snapshot = adapter.migrate ? await adapter.migrate(loaded) : loaded;
-    return new PersistentMachine(
-      definition,
-      adapter,
-      snapshot
-        ? Machine.restore(definition, snapshot)
-        : new Machine(definition),
-    );
+    let loaded: unknown;
+    try {
+      loaded = await adapter.load();
+    } catch (error) {
+      throw asStatekitError(
+        "adapter.load",
+        "load snapshot",
+        error,
+      );
+    }
+
+    let snapshot = loaded;
+    if (adapter.migrate) {
+      try {
+        snapshot = await adapter.migrate(loaded);
+      } catch (error) {
+        throw asStatekitError(
+          "adapter.migrate",
+          "migrate snapshot",
+          error,
+        );
+      }
+    }
+
+    try {
+      return new PersistentMachine(
+        definition,
+        adapter,
+        snapshot
+          ? Machine.restore(definition, snapshot)
+          : new Machine(definition),
+      );
+    } catch (error) {
+      throw asStatekitError(
+        "snapshot.restore",
+        "restore snapshot",
+        error,
+      );
+    }
   }
 
   async send<E extends keyof P & Event>(
@@ -69,7 +101,15 @@ export class PersistentMachine<
       this.#machine.snapshot(),
     );
     const result = candidate.send(event, ...args);
-    await this.#adapter.save(candidate.snapshot());
+    try {
+      await this.#adapter.save(candidate.snapshot());
+    } catch (error) {
+      throw asStatekitError(
+        "adapter.save",
+        "save snapshot after send",
+        error,
+      );
+    }
     this.#machine = candidate;
     return result;
   }
@@ -81,8 +121,24 @@ export class PersistentMachine<
       this.#definition,
       this.#machine.snapshot(),
     );
-    await candidate.executeEffects(handler);
-    await this.#adapter.save(candidate.snapshot());
+    try {
+      await candidate.executeEffects(handler);
+    } catch (error) {
+      throw asStatekitError(
+        "effect.execution",
+        "execute persisted effects",
+        error,
+      );
+    }
+    try {
+      await this.#adapter.save(candidate.snapshot());
+    } catch (error) {
+      throw asStatekitError(
+        "adapter.save",
+        "save snapshot after effect execution",
+        error,
+      );
+    }
     this.#machine = candidate;
   }
 
@@ -112,7 +168,11 @@ export class JsonFileAdapter<
       if (isNodeError(error) && error.code === "ENOENT") {
         return undefined;
       }
-      throw error;
+      throw asStatekitError(
+        "adapter.load",
+        "load JSON snapshot",
+        error,
+      );
     }
   }
 
@@ -132,7 +192,11 @@ export class JsonFileAdapter<
       await rename(temporaryPath, this.#path);
     } catch (error) {
       await unlink(temporaryPath).catch(() => undefined);
-      throw error;
+      throw asStatekitError(
+        "adapter.save",
+        "save JSON snapshot",
+        error,
+      );
     }
   }
 }
@@ -161,14 +225,22 @@ export class SqliteSnapshotAdapter<
   }
 
   load(): Promise<Snapshot<C, S, keyof P & Event> | undefined> {
-    const row = this.#database
-      .prepare(`SELECT snapshot FROM ${this.#table} WHERE id = 1`)
-      .get() as { snapshot: string } | undefined;
-    return Promise.resolve(
-      row
-        ? (JSON.parse(row.snapshot) as Snapshot<C, S, keyof P & Event>)
-        : undefined,
-    );
+    try {
+      const row = this.#database
+        .prepare(`SELECT snapshot FROM ${this.#table} WHERE id = 1`)
+        .get() as { snapshot: string } | undefined;
+      return Promise.resolve(
+        row
+          ? (JSON.parse(row.snapshot) as Snapshot<C, S, keyof P & Event>)
+          : undefined,
+      );
+    } catch (error) {
+      throw asStatekitError(
+        "adapter.load",
+        "load SQLite snapshot",
+        error,
+      );
+    }
   }
 
   async save(snapshot: Snapshot<C, S, keyof P & Event>): Promise<void> {
@@ -180,7 +252,9 @@ export class SqliteSnapshotAdapter<
         .prepare(`SELECT revision FROM ${this.#table} WHERE id = 1`)
         .get() as { revision: number } | undefined;
       if ((current?.revision ?? 0) !== snapshot.revision - 1) {
-        throw new Error(
+        throw new StatekitError(
+          "concurrency",
+          "save SQLite snapshot",
           `Concurrent snapshot update: expected revision ${snapshot.revision - 1}`,
         );
       }
@@ -196,7 +270,11 @@ export class SqliteSnapshotAdapter<
       database.exec("COMMIT");
     } catch (error) {
       database.exec("ROLLBACK");
-      throw error;
+      throw asStatekitError(
+        "adapter.save",
+        "save SQLite snapshot",
+        error,
+      );
     }
   }
 
@@ -207,4 +285,19 @@ export class SqliteSnapshotAdapter<
 
 function isNodeError(error: unknown): error is NodeJS.ErrnoException {
   return error instanceof Error && "code" in error;
+}
+
+function asStatekitError(
+  code: StatekitErrorCode,
+  operation: string,
+  error: unknown,
+): StatekitError {
+  if (error instanceof StatekitError) {
+    return error;
+  }
+  const message =
+    error instanceof Error
+      ? `${operation} failed: ${error.message}`
+      : `${operation} failed`;
+  return new StatekitError(code, operation, message, error);
 }

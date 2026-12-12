@@ -293,6 +293,10 @@ Persisted history supports auditing and replay inspection. Restore the
 current state and context explicitly; statekit does not infer missing states
 and does not implement a history-state transition primitive.
 
+See [Choosing statekit or a statechart runtime](docs/statecharts.md) for a
+practical comparison with nested states, parallel actors, history, and service
+supervision.
+
 ## Optional React adapter
 
 React is not required by the core package. Install React separately and import

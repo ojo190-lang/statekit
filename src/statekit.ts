@@ -6,6 +6,32 @@ export const UNKNOWN = "unknown" as const;
 export const SNAPSHOT_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_MACHINE_VERSION = "1" as const;
 
+export type StatekitErrorCode =
+  | "adapter.load"
+  | "adapter.save"
+  | "adapter.migrate"
+  | "snapshot.restore"
+  | "snapshot.validate"
+  | "concurrency"
+  | "effect.execution";
+
+export class StatekitError extends Error {
+  readonly code: StatekitErrorCode;
+  readonly operation: string;
+
+  constructor(
+    code: StatekitErrorCode,
+    operation: string,
+    message: string,
+    cause?: unknown,
+  ) {
+    super(message, cause === undefined ? undefined : { cause });
+    this.name = "StatekitError";
+    this.code = code;
+    this.operation = operation;
+  }
+}
+
 export const Decisions = {
   Applied: "applied",
   Denied: "denied",

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -10,7 +10,7 @@ import {
   SqliteSnapshotAdapter,
   type SnapshotAdapter,
 } from "../src/persistence.ts";
-import type { Snapshot } from "../src/statekit.ts";
+import { StatekitError, type Snapshot } from "../src/statekit.ts";
 
 const definition = {
   initial: "ready",
@@ -55,7 +55,14 @@ void test("failed save does not publish partial state", async () => {
   };
   const machine = await PersistentMachine.open(definition, adapter);
 
-  await assert.rejects(machine.send("INCREMENT"), /storage unavailable/);
+  await assert.rejects(
+    machine.send("INCREMENT"),
+    (error: unknown) =>
+      error instanceof StatekitError &&
+      error.code === "adapter.save" &&
+      error.operation === "save snapshot after send" &&
+      /storage unavailable/.test(error.message),
+  );
 
   assert.equal(machine.snapshot().context.count, 0);
   assert.equal(machine.snapshot().history.length, 0);
@@ -214,5 +221,27 @@ void test("sqlite adapter rejects concurrent commits from one revision", async (
   assert.match(String(failure?.reason), /Concurrent snapshot update/);
   assert.equal((await firstAdapter.load())?.revision, 1);
   assert.equal((await firstAdapter.load())?.context.count, 1);
+});
+
+void test("crash recovery restores committed snapshot and ignores orphan temp files", async (t) => {
+  const directory = await mkdtemp(join(tmpdir(), "statekit-crash-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const path = join(directory, "snapshot.json");
+  const orphan = join(directory, ".crash.tmp");
+  await writeFile(orphan, '{"partial":true}', "utf8");
+
+  const machine = await PersistentMachine.open(
+    definition,
+    new JsonFileAdapter(path),
+  );
+  await machine.send("INCREMENT");
+
+  const restarted = await PersistentMachine.open(
+    definition,
+    new JsonFileAdapter(path),
+  );
+  assert.equal(restarted.snapshot().context.count, 1);
+  assert.equal(restarted.snapshot().revision, 1);
+  assert.equal(restarted.snapshot().history.length, 1);
 });
 

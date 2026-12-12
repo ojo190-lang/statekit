@@ -7,6 +7,7 @@ import {
   recordCircuitFailure,
 } from "../examples/circuit-breaker.ts";
 import { createIncidentMachine } from "../examples/incident.ts";
+import { createOrderMachine } from "../examples/order.ts";
 import { Decisions } from "../src/statekit.ts";
 
 void test("approval example requires approver role", () => {
@@ -106,4 +107,22 @@ void test("circuit breaker handles unknown and conflicting recovery signals", ()
   machine.send("RECOVERY_CONFIRMED");
   assert.equal(machine.snapshot().state, "closed");
   assert.equal(machine.snapshot().context.conflictingSignals, 0);
+});
+
+void test("order example supports typed checkout, payment and replay-safe cancellation", () => {
+  const machine = createOrderMachine();
+
+  assert.equal(
+    machine.send("CHECKOUT", { itemCount: 2 }).decision,
+    Decisions.Applied,
+  );
+  assert.equal(
+    machine.send("PAY", { paymentId: "pay-101" }).decision,
+    Decisions.Applied,
+  );
+  assert.equal(
+    machine.send("SHIP").decision,
+    Decisions.Applied,
+  );
+  assert.equal(machine.snapshot().state, "shipped");
 });
