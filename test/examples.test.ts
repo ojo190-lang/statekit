@@ -29,7 +29,9 @@ void test("approval example requires approver role", () => {
 
 void test("incident example closes only with postmortem", () => {
   const machine = createIncidentMachine();
-  machine.send("ACKNOWLEDGE");
+  machine.send("ACKNOWLEDGE", { token: "ack-101", version: 1 });
+  machine.send("ACKNOWLEDGE", { token: "ack-101", version: 1 });
+  machine.send("INVESTIGATE");
   machine.send("RESOLVE");
 
   assert.equal(
@@ -46,6 +48,38 @@ void test("incident example closes only with postmortem", () => {
   );
 });
 
+void test("incident acknowledgement rejects replay and stale versions", () => {
+  const machine = createIncidentMachine();
+
+  const first = machine.send("ACKNOWLEDGE", {
+    token: "ack-101",
+    version: 1,
+  });
+  const replay = machine.send("ACKNOWLEDGE", {
+    token: "ack-101",
+    version: 1,
+  });
+  const stale = machine.send("ACKNOWLEDGE", {
+    token: "ack-old",
+    version: 0,
+  });
+  const newer = machine.send("ACKNOWLEDGE", {
+    token: "ack-102",
+    version: 2,
+  });
+
+  assert.equal(first.decision, Decisions.Applied);
+  assert.equal(replay.decision, Decisions.Applied);
+  assert.equal(stale.decision, Decisions.Denied);
+  assert.equal(newer.decision, Decisions.Applied);
+  assert.deepEqual(machine.snapshot().context, {
+    postmortem: "",
+    escalationLevel: 0,
+    acknowledgementToken: "ack-102",
+    acknowledgementVersion: 2,
+  });
+});
+
 void test("circuit breaker example opens after threshold failures", () => {
   const machine = createCircuitBreakerMachine(3);
 
@@ -55,4 +89,21 @@ void test("circuit breaker example opens after threshold failures", () => {
 
   recordCircuitFailure(machine);
   assert.equal(machine.snapshot().state, "open");
+});
+
+void test("circuit breaker handles unknown and conflicting recovery signals", () => {
+  const machine = createCircuitBreakerMachine(3);
+
+  machine.send("UNKNOWN_SIGNAL");
+  assert.equal(machine.snapshot().state, "unknown");
+
+  machine.send("RECOVERY_TIMEOUT");
+  assert.equal(machine.snapshot().state, "half-open");
+
+  machine.send("CONFLICT");
+  assert.equal(machine.snapshot().state, "unknown");
+
+  machine.send("RECOVERY_CONFIRMED");
+  assert.equal(machine.snapshot().state, "closed");
+  assert.equal(machine.snapshot().context.conflictingSignals, 0);
 });

@@ -4,6 +4,7 @@ type CircuitBreakerContext = {
   failures: number;
   successes: number;
   failureThreshold: number;
+  conflictingSignals: number;
 };
 
 export function createCircuitBreakerMachine(
@@ -11,8 +12,23 @@ export function createCircuitBreakerMachine(
 ) {
   return new Machine({
     initial: "closed",
-    context: { failures: 0, successes: 0, failureThreshold },
+    context: {
+      failures: 0,
+      successes: 0,
+      failureThreshold,
+      conflictingSignals: 0,
+    },
     transitions: [
+      {
+        from: "closed",
+        on: "UNKNOWN_SIGNAL",
+        to: "unknown",
+      },
+      {
+        from: "closed",
+        on: "CONFLICT",
+        to: "unknown",
+      },
       {
         from: "closed",
         on: "FAILURE",
@@ -29,6 +45,45 @@ export function createCircuitBreakerMachine(
       {
         from: "open",
         on: "RESET_TIMEOUT",
+        to: "half-open",
+      },
+      {
+        from: "open",
+        on: "UNKNOWN_SIGNAL",
+        to: "unknown",
+      },
+      {
+        from: "half-open",
+        on: "CONFLICT",
+        to: "unknown",
+        action: (context) => ({
+          ...context,
+          conflictingSignals: context.conflictingSignals + 1,
+        }),
+      },
+      {
+        from: "unknown",
+        on: "RECOVERY_CONFIRMED",
+        to: "closed",
+        action: (context) => ({
+          ...context,
+          failures: 0,
+          successes: 0,
+          conflictingSignals: 0,
+        }),
+      },
+      {
+        from: "unknown",
+        on: "CONFLICT",
+        to: "unknown",
+        action: (context) => ({
+          ...context,
+          conflictingSignals: context.conflictingSignals + 1,
+        }),
+      },
+      {
+        from: "unknown",
+        on: "RECOVERY_TIMEOUT",
         to: "half-open",
       },
       {

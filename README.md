@@ -23,6 +23,24 @@ eksperyment vibecodingowy. Proszę o wyrozumiałość i cierpliwość przy oceni
 kodu, dokumentacji i decyzji projektowych. Każda konstruktywna informacja
 zwrotna będzie mile widziana.
 
+### Project status / Status projektu
+
+**English**
+
+This repository is the result of work performed independently in another
+project and a separate experimental phase. It is not presented as a
+production-ready certification. We are waiting for implementation and test
+review by qualified professionals before any production or security-critical
+use.
+
+**Polski**
+
+To repozytorium jest wynikiem pracy wykonanej osobno w innym projekcie oraz
+oddzielnej fazy eksperymentalnej. Nie przedstawiamy go jako certyfikację
+gotowości produkcyjnej. Przed każdym użyciem produkcyjnym lub związanym z
+bezpieczeństwem czekamy na przegląd implementacji i testów przez
+wykwalifikowanych profesjonalistów.
+
 ## Install
 
 ```bash
@@ -151,6 +169,35 @@ effect instead of contacting the notification service from its guard or
 action. The separate executor may then deliver that effect and retry it
 safely.
 
+## Neutral benchmark utilities
+
+The package exports small, data-free helpers for evaluating binary and
+multi-state predictions without committing to a dataset or model:
+
+```ts
+import {
+  calculateClassificationMetrics,
+  sweepPositiveThreshold,
+} from "@ojo190-lang/statekit";
+
+const metrics = calculateClassificationMetrics(
+  [
+    { predicted: "open", expected: "open" },
+    { predicted: "open", expected: "closed" },
+  ],
+  "open",
+);
+
+const sweep = sweepPositiveThreshold(
+  [{ score: 0.82, expectedPositive: true }],
+  [0.5, 0.7, 0.9],
+);
+```
+
+These helpers do not contain production datasets, sample observations,
+privately fitted weights, or benchmark thresholds. Callers remain responsible
+for selecting labels, holdouts, review policy, and release gates.
+
 ## Unknown state
 
 `unknown` is explicit. It is never inferred from a missing transition:
@@ -215,6 +262,21 @@ The signature is `HMAC-SHA256(timestamp + "." + rawBody)`.
 transaction. On retry, the committed receipt is returned as a duplicate
 instead of applying the event again.
 
+| HTTP status | Meaning |
+|---|---|
+| `200` | Transition was applied |
+| `207` | Transition was denied or remained unclear |
+| `400` | Request or payload contract is invalid |
+| `401` | Signature or timestamp validation failed |
+| `403` | Event is outside the allowlist |
+| `500` | Persistence or server error |
+
+The `token` field is both the idempotency key and anti-replay nonce. It must
+be unique, unpredictable, and persisted with the receipt. Timestamp freshness
+alone does not prevent replay; the receipt store must remember consumed tokens.
+Before external effects run, persist the snapshot and outbox. External
+executors must also use effect IDs for duplicate delivery protection.
+
 A webhook handler should record an intent and resulting effects, not directly
 perform non-replay-safe business I/O. Consumers are still responsible for
 idempotent external side effects and for using unique, unpredictable request
@@ -249,8 +311,10 @@ load/resolve/reject lifecycles. Async completion is ignored after unmount.
 ## Examples
 
 - `node examples/approval.ts` — role-based approval workflow.
-- `node examples/incident.ts` — incident lifecycle with postmortem guard.
-- `node examples/circuit-breaker.ts` — closed/open/half-open circuit breaker.
+- `node examples/incident.ts` — incident lifecycle, replay-safe ACK payload,
+  version checks, escalation, and postmortem guard.
+- `node examples/circuit-breaker.ts` — closed/open/half-open/recovery/unknown
+  states plus conflicting signal handling.
 
 Each example has public-seam tests in `test/examples.test.ts`.
 

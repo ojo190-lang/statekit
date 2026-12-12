@@ -40,6 +40,12 @@
     <p>Typed, atomic state machines for TypeScript with guards, declarative
       effects, persistence, webhooks, SQLite compare-and-swap, and an optional
       React adapter.</p>
+    <h2>Project status</h2>
+    <p>This repository is the result of work performed independently in another
+      project and a separate experimental phase. It is not presented as a
+      certification of production readiness. Implementation and tests await
+      review by qualified professionals before production or security-critical
+      use.</p>
     <p>
       <a href="https://www.npmjs.com/package/@ojo190-lang/statekit">npm</a>
       &middot;
@@ -140,6 +146,11 @@ machine.send("RESET");</code></pre>
     <p><code>SqliteSnapshotAdapter</code> uses
       <code>BEGIN IMMEDIATE</code> and revision compare-and-swap, so two
       workers cannot commit from the same snapshot version.</p>
+    <h2>Neutral benchmark utilities</h2>
+    <p>The package exports <code>calculateClassificationMetrics</code> and
+      <code>sweepPositiveThreshold</code>. They process caller-provided cases
+      only: no private datasets, fitted weights, observations, or benchmark
+      thresholds are shipped.</p>
     <h2>Webhook security order</h2>
     <ol>
       <li>Verify HMAC-SHA256 over the timestamp and raw body.</li>
