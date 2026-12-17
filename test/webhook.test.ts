@@ -189,6 +189,66 @@ void test("http seam rejects an authenticated but unauthorized event", async (t)
   assert.equal(adapter.writes, 0);
 });
 
+
+void test("webhook rejects tokens that are not high-entropy base64url values", async () => {
+  const { orchestrator, adapter } = await setup();
+  await assert.rejects(orchestrator.process({ token: "predictable", event: "STEP" }), /32-byte-random/);
+  assert.equal(adapter.writes, 0);
+});
+
+void test("webhook expires receipts after the configured retention window", async () => {
+  const { orchestrator, adapter } = await setup();
+  const token = "H".repeat(43);
+  await orchestrator.process({ token, event: "STEP" }, 1);
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const retried = await orchestrator.process({ token, event: "STEP" }, 1);
+  assert.equal(retried.duplicate, false);
+  assert.equal(adapter.writes, 2);
+});
+
+void test("http seam enforces route, method, and body-size limits", async (t) => {
+  const { orchestrator } = await setup();
+  const server = createWebhookServer(orchestrator, {
+    secret: "test-secret-test-secret-test-secret",
+    allowedEvents: ["STEP"],
+    maxBodyBytes: 64,
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const { port } = server.address() as AddressInfo;
+  const base = `http://127.0.0.1:${port}`;
+  assert.equal((await fetch(base)).status, 404);
+  assert.equal((await fetch(`${base}/webhooks`)).status, 405);
+  assert.equal((await fetch(`${base}/webhooks`, { method: "POST", body: "x".repeat(65) })).status, 413);
+});
+
+void test("http seam accepts a previous secret during rotation", async (t) => {
+  const { orchestrator } = await setup();
+  const oldSecret = "old-secret-old-secret-old-secret-123";
+  const server = createWebhookServer(orchestrator, {
+    secret: "new-secret-new-secret-new-secret-123",
+    previousSecrets: [oldSecret],
+    allowedEvents: ["STEP"],
+    now: () => new Date(1_000_000),
+  });
+  server.listen(0, "127.0.0.1");
+  t.after(() => server.close());
+  await new Promise<void>((resolve) => server.once("listening", resolve));
+  const { port } = server.address() as AddressInfo;
+  const body = JSON.stringify({ token: "I".repeat(43), event: "STEP" });
+  const timestamp = "1000";
+  const response = await fetch(`http://127.0.0.1:${port}/webhooks`, {
+    method: "POST",
+    headers: {
+      "x-webhook-timestamp": timestamp,
+      "x-webhook-signature": webhookSignature(oldSecret, timestamp, body),
+    },
+    body,
+  });
+  assert.equal(response.status, 200);
+});
+
 async function setup() {
   const adapter = new MemoryWebhookStateAdapter<{ count: number }>();
   return {
