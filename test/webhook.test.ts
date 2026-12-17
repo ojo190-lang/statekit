@@ -47,7 +47,7 @@ void test("denied decisions map to partial success", async () => {
 
 void test("invalid request is rejected before persistence", async () => {
   const { orchestrator, adapter } = await setup();
-  await assert.rejects(orchestrator.process({ event: "" }), /token and event/);
+  await assert.rejects(orchestrator.process({ event: "" }), /32-byte-random/);
   assert.equal(adapter.writes, 0);
 });
 
