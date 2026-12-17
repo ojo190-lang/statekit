@@ -269,7 +269,12 @@ instead of applying the event again.
 | `400` | Request or payload contract is invalid |
 | `401` | Signature or timestamp validation failed |
 | `403` | Event is outside the allowlist |
+| `404` | Webhook path does not match |
+| `405` | HTTP method is not allowed |
+| `413` | Request body exceeds the configured limit |
+| `429` | Per-process rate limit was exceeded |
 | `500` | Persistence or server error |
+| `503` | Rate-limiter capacity reached |
 
 The `token` field is both the idempotency key and anti-replay nonce. The
 HTTP boundary requires 43-128 base64url characters (at least 32 random bytes);
