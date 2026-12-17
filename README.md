@@ -271,16 +271,41 @@ instead of applying the event again.
 | `403` | Event is outside the allowlist |
 | `500` | Persistence or server error |
 
-The `token` field is both the idempotency key and anti-replay nonce. It must
-be unique, unpredictable, and persisted with the receipt. Timestamp freshness
-alone does not prevent replay; the receipt store must remember consumed tokens.
-Before external effects run, persist the snapshot and outbox. External
-executors must also use effect IDs for duplicate delivery protection.
+The `token` field is both the idempotency key and anti-replay nonce. The
+HTTP boundary requires 43-128 base64url characters (at least 32 random bytes);
+generate it with a cryptographically secure RNG, for example
+`randomBytes(32).toString("base64url")`. Do not use timestamps, counters, or
+user IDs as tokens. Direct calls to `WebhookOrchestrator.process` must apply
+the same validation.
 
-A webhook handler should record an intent and resulting effects, not directly
-perform non-replay-safe business I/O. Consumers are still responsible for
-idempotent external side effects and for using unique, unpredictable request
-tokens as anti-replay nonces.
+The HTTP server defaults to `POST /webhooks`, a 1 MiB body limit, 120
+requests per minute per remote address, and a seven-day receipt TTL. These
+limits can be changed with `path`, `method`, `maxBodyBytes`,
+`maxRequestsPerMinute`, and `receiptTtlSeconds` options. Rate limiting is
+per-process and in-memory; deploy a shared gateway/distributed limiter when
+running multiple instances. The audit callback receives structured event
+metadata only; never log request bodies, signatures, or secrets.
+
+Use a deployment secret manager to inject `WEBHOOK_SECRET`; it must contain
+at least 32 bytes. Never commit it, put it in client-side configuration, or
+print it in logs. For rotation, provision a new random secret in the manager,
+deploy it as the primary `secret` while temporarily accepting the old value
+through `previousSecrets`, update the sender to sign with the new secret,
+verify traffic is using the new key, then remove the old value and redeploy.
+Keep the overlap short and protect both values during the transition.
+
+Use `SqliteWebhookStateAdapter` (or another transactional, shared adapter)
+for concurrent production writers. `JsonWebhookStateAdapter` is suitable
+only for single-process development; it does not provide cross-process
+transactional concurrency control. Receipt expiry is lazy and occurs during
+processing, so schedule operational monitoring of database size and use a
+maintenance/compaction policy appropriate to your SQLite deployment. The
+seven-day default must be longer than the sender's retry/replay horizon.
+
+Before external effects run, persist the snapshot and outbox. External
+executors must also use effect IDs for duplicate delivery protection. A
+webhook handler should record an intent and resulting effects, not directly
+perform non-replay-safe business I/O.
 
 ## Choosing the right model
 
