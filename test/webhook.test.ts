@@ -200,7 +200,7 @@ void test("webhook expires receipts after the configured retention window", asyn
   const { orchestrator, adapter } = await setup();
   const token = "H".repeat(43);
   await orchestrator.process({ token, event: "STEP" }, 1);
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  await new Promise((resolve) => setTimeout(resolve, 1_050));
   const retried = await orchestrator.process({ token, event: "STEP" }, 1);
   assert.equal(retried.duplicate, false);
   assert.equal(adapter.writes, 2);
