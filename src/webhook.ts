@@ -289,7 +289,7 @@ async function handleRequest<C>(
     const timestamp = singleHeader(request, "x-webhook-timestamp");
     const signature = singleHeader(request, "x-webhook-signature");
     const contentLength = request.headers["content-length"];
-    if (contentLength !== undefined && (!/^\\d+$/.test(contentLength) || Number(contentLength) > controls.maxBodyBytes)) throw new RequestBodyTooLargeError();
+    if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > controls.maxBodyBytes)) throw new RequestBodyTooLargeError();
     const body = await readBody(request, controls.maxBodyBytes);
     const secrets = [secret, ...(options.previousSecrets ?? [])].filter((value) => Buffer.byteLength(value, "utf8") >= 32);
     if (!verifyAnySignature(secrets, timestamp, signature, body, options)) throw new WebhookAuthenticationError();
