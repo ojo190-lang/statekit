@@ -266,7 +266,13 @@ async function handleRequest<C>(
   controls: { path: string; method: string; maxBodyBytes: number; maxRequestsPerMinute: number; windows: Map<string, { startedAt: number; count: number }> },
 ): Promise<void> {
   const remoteAddress = request.socket.remoteAddress;
-  const audit = (type: string, status?: number, event?: string) => options.audit?.({ type, timestamp: new Date().toISOString(), remoteAddress, ...(event ? { event } : {}), ...(status ? { status } : {}) });
+  const audit = (type: string, status?: number, event?: string) => {
+    try {
+      options.audit?.({ type, timestamp: new Date().toISOString(), remoteAddress, ...(event ? { event } : {}), ...(status ? { status } : {}) });
+    } catch {
+      // Observability failures must not change webhook request handling.
+    }
+  };
   try {
     if (request.url?.split("?")[0] !== controls.path) {
       sendJson(response, 404, { error: "not found" }); audit("not_found", 404); return;
