@@ -75,6 +75,7 @@ export class WebhookOrchestrator<C> {
   }
 
   async process(request: unknown, receiptTtlSeconds = 7 * 24 * 60 * 60): Promise<WebhookResponse> {
+    if (!Number.isSafeInteger(receiptTtlSeconds) || receiptTtlSeconds < 1) throw new RangeError("receiptTtlSeconds must be a positive safe integer");
     const validated = parseRequest(request);
     const operation = this.#queue.then(async () => {
       const now = Date.now();
@@ -276,11 +277,19 @@ async function handleRequest<C>(
     }
     const nowMs = Date.now();
     const key = remoteAddress ?? "unknown";
+    for (const [address, entry] of controls.windows) {
+      if (nowMs - entry.startedAt >= 60_000) controls.windows.delete(address);
+    }
+    if (!controls.windows.has(key) && controls.windows.size >= 10_000) {
+      sendJson(response, 503, { error: "temporarily unavailable" }); audit("rate_limiter_capacity", 503); return;
+    }
     const window = controls.windows.get(key);
     if (!window || nowMs - window.startedAt >= 60_000) controls.windows.set(key, { startedAt: nowMs, count: 1 });
     else if (++window.count > controls.maxRequestsPerMinute) { sendJson(response, 429, { error: "rate limit exceeded" }); audit("rate_limited", 429); return; }
     const timestamp = singleHeader(request, "x-webhook-timestamp");
     const signature = singleHeader(request, "x-webhook-signature");
+    const contentLength = request.headers["content-length"];
+    if (contentLength !== undefined && (!/^\\d+$/.test(contentLength) || Number(contentLength) > controls.maxBodyBytes)) throw new RequestBodyTooLargeError();
     const body = await readBody(request, controls.maxBodyBytes);
     const secrets = [secret, ...(options.previousSecrets ?? [])].filter((value) => Buffer.byteLength(value, "utf8") >= 32);
     if (!verifyAnySignature(secrets, timestamp, signature, body, options)) throw new WebhookAuthenticationError();
