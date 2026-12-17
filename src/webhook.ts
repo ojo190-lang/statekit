@@ -37,6 +37,7 @@ export type WebhookServerOptions = {
   maxBodyBytes?: number;
   maxRequestsPerMinute?: number;
   previousSecrets?: readonly string[];
+  receiptTtlSeconds?: number;
   audit?: (entry: { type: string; timestamp: string; remoteAddress?: string; event?: string; status?: number }) => void;
 };
 
@@ -288,7 +289,7 @@ async function handleRequest<C>(
       sendJson(response, 403, { error: "webhook event is not authorized" }); audit("event_rejected", 403, input.event);
       return;
     }
-    const result = await orchestrator.process(input);
+    const result = await orchestrator.process(input, options.receiptTtlSeconds ?? 7 * 24 * 60 * 60);
     const status = statusFor(result.result);
     sendJson(response, status, result); audit(result.duplicate ? "duplicate" : "processed", status, input.event);
   } catch (error) {
