@@ -19,6 +19,7 @@ export type WebhookResponse = {
 export type WebhookState<C> = {
   snapshot?: Snapshot<C>;
   receipts: Record<string, WebhookResponse>;
+  receiptTimestamps?: Record<string, number>;
 };
 
 export interface WebhookStateAdapter<C> {
@@ -31,6 +32,13 @@ export type WebhookServerOptions = {
   allowedEvents?: readonly string[];
   maxAgeSeconds?: number;
   now?: () => Date;
+  path?: string;
+  method?: string;
+  maxBodyBytes?: number;
+  maxRequestsPerMinute?: number;
+  previousSecrets?: readonly string[];
+  receiptTtlSeconds?: number;
+  audit?: (entry: { type: string; timestamp: string; remoteAddress?: string; event?: string; status?: number }) => void;
 };
 
 export class WebhookOrchestrator<C> {
@@ -38,6 +46,7 @@ export class WebhookOrchestrator<C> {
   readonly #adapter: WebhookStateAdapter<C>;
   #machine: Machine<C>;
   #receipts: Record<string, WebhookResponse>;
+  #receiptTimestamps: Record<string, number>;
   #queue = Promise.resolve();
 
   private constructor(
@@ -51,6 +60,11 @@ export class WebhookOrchestrator<C> {
       ? Machine.restore(definition, stored.snapshot)
       : new Machine(definition);
     this.#receipts = structuredClone(stored?.receipts ?? {});
+    this.#receiptTimestamps = structuredClone(stored?.receiptTimestamps ?? {});
+    const now = Date.now();
+    for (const token of Object.keys(this.#receipts)) {
+      this.#receiptTimestamps[token] ??= now;
+    }
   }
 
   static async open<C>(
@@ -60,9 +74,17 @@ export class WebhookOrchestrator<C> {
     return new WebhookOrchestrator(definition, adapter, await adapter.load());
   }
 
-  async process(request: unknown): Promise<WebhookResponse> {
+  async process(request: unknown, receiptTtlSeconds = 7 * 24 * 60 * 60): Promise<WebhookResponse> {
+    if (!Number.isSafeInteger(receiptTtlSeconds) || receiptTtlSeconds < 1) throw new RangeError("receiptTtlSeconds must be a positive safe integer");
     const validated = parseRequest(request);
     const operation = this.#queue.then(async () => {
+      const now = Date.now();
+      for (const [token, createdAt] of Object.entries(this.#receiptTimestamps)) {
+        if (now - createdAt > receiptTtlSeconds * 1000) {
+          delete this.#receiptTimestamps[token];
+          delete this.#receipts[token];
+        }
+      }
       const previous = this.#receipts[validated.token];
       if (previous) {
         return { ...previous, duplicate: true };
@@ -77,9 +99,11 @@ export class WebhookOrchestrator<C> {
           ...this.#receipts,
           [validated.token]: response,
         },
+        receiptTimestamps: { ...this.#receiptTimestamps, [validated.token]: now },
       });
       this.#machine = candidate;
       this.#receipts[validated.token] = response;
+      this.#receiptTimestamps[validated.token] = now;
       return response;
     });
     this.#queue = operation.then(
@@ -189,8 +213,8 @@ export function createWebhookServer<C>(
   options: WebhookServerOptions = {},
 ) {
   const secret = options.secret ?? process.env.WEBHOOK_SECRET;
-  if (!secret) {
-    throw new Error("WEBHOOK_SECRET is required");
+  if (!secret || Buffer.byteLength(secret, "utf8") < 32) {
+    throw new Error("WEBHOOK_SECRET must be configured and contain at least 32 bytes");
   }
   const allowedEvents =
     options.allowedEvents ??
@@ -201,6 +225,14 @@ export function createWebhookServer<C>(
     throw new Error("WEBHOOK_ALLOWED_EVENTS is required");
   }
   const eventSet = new Set(allowedEvents);
+  const path = options.path ?? "/webhooks";
+  const method = (options.method ?? "POST").toUpperCase();
+  const maxBodyBytes = options.maxBodyBytes ?? 1024 * 1024;
+  const maxRequestsPerMinute = options.maxRequestsPerMinute ?? 120;
+  if (!Number.isSafeInteger(maxBodyBytes) || maxBodyBytes < 1 || !Number.isSafeInteger(maxRequestsPerMinute) || maxRequestsPerMinute < 1) {
+    throw new Error("Webhook body and rate limits must be positive safe integers");
+  }
+  const windows = new Map<string, { startedAt: number; count: number }>();
   return createServer((request, response) => {
     void handleRequest(
       orchestrator,
@@ -209,6 +241,7 @@ export function createWebhookServer<C>(
       secret,
       eventSet,
       options,
+      { path, method, maxBodyBytes, maxRequestsPerMinute, windows },
     );
   });
 }
@@ -230,29 +263,66 @@ async function handleRequest<C>(
   secret: string,
   allowedEvents: ReadonlySet<string>,
   options: WebhookServerOptions,
+  controls: { path: string; method: string; maxBodyBytes: number; maxRequestsPerMinute: number; windows: Map<string, { startedAt: number; count: number }> },
 ): Promise<void> {
+  const remoteAddress = request.socket.remoteAddress;
+  const audit = (type: string, status?: number, event?: string) => {
+    try {
+      options.audit?.({ type, timestamp: new Date().toISOString(), remoteAddress, ...(event ? { event } : {}), ...(status ? { status } : {}) });
+    } catch {
+      // Observability failures must not change webhook request handling.
+    }
+  };
   try {
+    if (request.url?.split("?")[0] !== controls.path) {
+      sendJson(response, 404, { error: "not found" }); audit("not_found", 404); return;
+    }
+    if (request.method !== controls.method) {
+      response.setHeader("allow", controls.method);
+      sendJson(response, 405, { error: "method not allowed" }); audit("method_rejected", 405); return;
+    }
+    const nowMs = Date.now();
+    const key = remoteAddress ?? "unknown";
+    for (const [address, entry] of controls.windows) {
+      if (nowMs - entry.startedAt >= 60_000) controls.windows.delete(address);
+    }
+    if (!controls.windows.has(key) && controls.windows.size >= 10_000) {
+      sendJson(response, 503, { error: "temporarily unavailable" }); audit("rate_limiter_capacity", 503); return;
+    }
+    const window = controls.windows.get(key);
+    if (!window || nowMs - window.startedAt >= 60_000) controls.windows.set(key, { startedAt: nowMs, count: 1 });
+    else if (++window.count > controls.maxRequestsPerMinute) { sendJson(response, 429, { error: "rate limit exceeded" }); audit("rate_limited", 429); return; }
     const timestamp = singleHeader(request, "x-webhook-timestamp");
     const signature = singleHeader(request, "x-webhook-signature");
-    const body = await readBody(request);
-    verifySignature(secret, timestamp, signature, body, options);
+    const contentLength = request.headers["content-length"];
+    if (contentLength !== undefined && (!/^\d+$/.test(contentLength) || Number(contentLength) > controls.maxBodyBytes)) throw new RequestBodyTooLargeError();
+    const body = await readBody(request, controls.maxBodyBytes);
+    const secrets = [secret, ...(options.previousSecrets ?? [])].filter((value) => Buffer.byteLength(value, "utf8") >= 32);
+    if (!verifyAnySignature(secrets, timestamp, signature, body, options)) throw new WebhookAuthenticationError();
     const input = parseRequest(JSON.parse(body) as unknown);
     if (!allowedEvents.has(input.event)) {
-      sendJson(response, 403, { error: "webhook event is not authorized" });
+      sendJson(response, 403, { error: "webhook event is not authorized" }); audit("event_rejected", 403, input.event);
       return;
     }
-    const result = await orchestrator.process(input);
-    sendJson(response, statusFor(result.result), result);
+    const result = await orchestrator.process(input, options.receiptTtlSeconds ?? 7 * 24 * 60 * 60);
+    const status = statusFor(result.result);
+    sendJson(response, status, result); audit(result.duplicate ? "duplicate" : "processed", status, input.event);
   } catch (error) {
     const authentication = error instanceof WebhookAuthenticationError;
     const badInput = error instanceof TypeError || error instanceof SyntaxError;
-    const status = authentication ? 401 : badInput ? 400 : 500;
-    const message =
-      authentication ? "invalid webhook authentication" : error instanceof Error
-        ? error.message
-        : "invalid webhook request";
+    const tooLarge = error instanceof RequestBodyTooLargeError;
+    const status = authentication ? 401 : tooLarge ? 413 : badInput ? 400 : 500;
+    const message = authentication ? "invalid webhook authentication" : tooLarge ? "request body too large" : badInput ? "invalid webhook request" : "internal server error";
+    audit("request_failed", status);
     sendJson(response, status, { error: message });
   }
+}
+
+function verifyAnySignature(secrets: readonly string[], timestamp: string, signature: string, body: string, options: WebhookServerOptions): boolean {
+  for (const secret of secrets) {
+    try { verifySignature(secret, timestamp, signature, body, options); return true; } catch { /* try the next active rotation key */ }
+  }
+  return false;
 }
 
 function verifySignature(
@@ -295,6 +365,8 @@ export function statusFor(result: Result): number {
     : 200;
 }
 
+class RequestBodyTooLargeError extends Error {}
+
 function parseRequest(value: unknown): WebhookRequest {
   if (
     typeof value !== "object" ||
@@ -303,10 +375,10 @@ function parseRequest(value: unknown): WebhookRequest {
     !("event" in value) ||
     typeof value.token !== "string" ||
     typeof value.event !== "string" ||
-    value.token.length === 0 ||
+    !/^[A-Za-z0-9_-]{43,128}$/.test(value.token) ||
     value.event.length === 0
   ) {
-    throw new TypeError("Webhook requires non-empty token and event");
+    throw new TypeError("Webhook requires an event and a 32-byte-random base64url token (43-128 characters)");
   }
 
   return {
@@ -316,12 +388,14 @@ function parseRequest(value: unknown): WebhookRequest {
   };
 }
 
-async function readBody(request: IncomingMessage): Promise<string> {
+async function readBody(request: IncomingMessage, maxBytes: number): Promise<string> {
   const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of request) {
-    chunks.push(
-      Buffer.isBuffer(chunk) ? Buffer.from(chunk) : Buffer.from(String(chunk)),
-    );
+    const buffer = Buffer.isBuffer(chunk) ? Buffer.from(chunk) : Buffer.from(String(chunk));
+    size += buffer.length;
+    if (size > maxBytes) throw new RequestBodyTooLargeError();
+    chunks.push(buffer);
   }
   return Buffer.concat(chunks).toString("utf8");
 }
