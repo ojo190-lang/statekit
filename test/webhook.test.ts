@@ -25,9 +25,9 @@ const definition = {
 void test("webhook processes a valid event once and returns duplicate receipt", async () => {
   const { orchestrator, adapter } = await setup();
 
-  const first = await orchestrator.process({ token: "event-1", event: "STEP" });
+  const first = await orchestrator.process({ token: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", event: "STEP" });
   const duplicate = await orchestrator.process({
-    token: "event-1",
+    token: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
     event: "STEP",
   });
 
@@ -39,7 +39,7 @@ void test("webhook processes a valid event once and returns duplicate receipt", 
 void test("denied decisions map to partial success", async () => {
   const { orchestrator } = await setup();
   const denied = await orchestrator.process({
-    token: "event-2",
+    token: "BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB",
     event: "MISSING",
   });
   assert.equal(denied.result.decision, Decisions.Denied);
@@ -56,13 +56,13 @@ void test("failed atomic write does not publish state or receipt", async () => {
   adapter.fail = true;
 
   await assert.rejects(
-    orchestrator.process({ token: "event-3", event: "STEP" }),
+    orchestrator.process({ token: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC", event: "STEP" }),
     /storage unavailable/,
   );
 
   adapter.fail = false;
   const retried = await orchestrator.process({
-    token: "event-3",
+    token: "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC",
     event: "STEP",
   });
   assert.equal(retried.duplicate, false);
@@ -76,14 +76,14 @@ void test("sqlite webhook retry restores committed state and receipt", async (t)
   const firstAdapter = new SqliteWebhookStateAdapter<{ count: number }>(path);
   const first = await WebhookOrchestrator.open(definition, firstAdapter);
 
-  const original = await first.process({ token: "sqlite-event", event: "STEP" });
+  const original = await first.process({ token: "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", event: "STEP" });
   firstAdapter.close();
 
   const secondAdapter = new SqliteWebhookStateAdapter<{ count: number }>(path);
   const second = await WebhookOrchestrator.open(definition, secondAdapter);
   t.after(() => secondAdapter.close());
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const retry = await second.process({ token: "sqlite-event", event: "STEP" });
+  const retry = await second.process({ token: "DDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD", event: "STEP" });
 
   assert.equal(original.duplicate, false);
   assert.equal(retry.duplicate, true);
@@ -93,7 +93,7 @@ void test("sqlite webhook retry restores committed state and receipt", async (t)
 void test("http seam requires a valid HMAC signature", async (t) => {
   const { orchestrator } = await setup();
   const server = createWebhookServer(orchestrator, {
-    secret: "test-secret",
+    secret: "test-secret-test-secret-test-secret",
     allowedEvents: ["STEP"],
     now: () => new Date(1_000_000),
   });
@@ -101,21 +101,21 @@ void test("http seam requires a valid HMAC signature", async (t) => {
   t.after(() => server.close());
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;
-  const body = JSON.stringify({ token: "event-http", event: "STEP" });
+  const body = JSON.stringify({ token: "EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE", event: "STEP" });
   const timestamp = "1000";
 
-  const unsigned = await fetch(`http://127.0.0.1:${port}`, {
+  const unsigned = await fetch(`http://127.0.0.1:${port}/webhooks`, {
     method: "POST",
     body,
   });
   assert.equal(unsigned.status, 401);
 
-  const signed = await fetch(`http://127.0.0.1:${port}`, {
+  const signed = await fetch(`http://127.0.0.1:${port}/webhooks`, {
     method: "POST",
     headers: {
       "x-webhook-timestamp": timestamp,
       "x-webhook-signature": webhookSignature(
-        "test-secret",
+        "test-secret-test-secret-test-secret",
         timestamp,
         body,
       ),
@@ -132,7 +132,7 @@ void test("http seam requires a valid HMAC signature", async (t) => {
 void test("http seam rejects stale signatures", async (t) => {
   const { orchestrator } = await setup();
   const server = createWebhookServer(orchestrator, {
-    secret: "test-secret",
+    secret: "test-secret-test-secret-test-secret",
     allowedEvents: ["STEP"],
     now: () => new Date(1_000_000),
   });
@@ -140,15 +140,15 @@ void test("http seam rejects stale signatures", async (t) => {
   t.after(() => server.close());
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;
-  const body = JSON.stringify({ token: "event-old", event: "STEP" });
+  const body = JSON.stringify({ token: "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", event: "STEP" });
   const timestamp = "1";
 
-  const response = await fetch(`http://127.0.0.1:${port}`, {
+  const response = await fetch(`http://127.0.0.1:${port}/webhooks`, {
     method: "POST",
     headers: {
       "x-webhook-timestamp": timestamp,
       "x-webhook-signature": webhookSignature(
-        "test-secret",
+        "test-secret-test-secret-test-secret",
         timestamp,
         body,
       ),
@@ -161,7 +161,7 @@ void test("http seam rejects stale signatures", async (t) => {
 void test("http seam rejects an authenticated but unauthorized event", async (t) => {
   const { orchestrator, adapter } = await setup();
   const server = createWebhookServer(orchestrator, {
-    secret: "test-secret",
+    secret: "test-secret-test-secret-test-secret",
     allowedEvents: ["STEP"],
     now: () => new Date(1_000_000),
   });
@@ -169,15 +169,15 @@ void test("http seam rejects an authenticated but unauthorized event", async (t)
   t.after(() => server.close());
   await new Promise<void>((resolve) => server.once("listening", resolve));
   const { port } = server.address() as AddressInfo;
-  const body = JSON.stringify({ token: "event-forbidden", event: "CANCEL" });
+  const body = JSON.stringify({ token: "GGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGGG", event: "CANCEL" });
   const timestamp = "1000";
 
-  const response = await fetch(`http://127.0.0.1:${port}`, {
+  const response = await fetch(`http://127.0.0.1:${port}/webhooks`, {
     method: "POST",
     headers: {
       "x-webhook-timestamp": timestamp,
       "x-webhook-signature": webhookSignature(
-        "test-secret",
+        "test-secret-test-secret-test-secret",
         timestamp,
         body,
       ),
